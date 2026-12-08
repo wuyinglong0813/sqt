@@ -30,8 +30,9 @@ import static org.mockito.Mockito.*;
 class RetailModelTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final CompanyReader companies = mock(CompanyReader.class);
+    private final UserIdentityOperations users = mock(UserIdentityOperations.class);
     private final RetailService service = new RetailService(jdbc, mock(AccessControlOperations.class), companies,
-            mock(UserIdentityOperations.class), mock(AuditLogService.class), new ObjectMapper());
+            users, mock(AuditLogService.class), new ObjectMapper());
     private Map<String, Object> savedDocument;
 
     @BeforeEach void setUp() {
@@ -58,6 +59,46 @@ class RetailModelTest {
                 eq(BigDecimal.ONE), eq(BigDecimal.TEN), eq(new BigDecimal("10.00")), eq(""));
         assertThat(new ItemRequest(null, "PRODUCT", "电缆", "3×25", "米", BigDecimal.ONE, BigDecimal.TEN, "").model())
                 .isEmpty();
+    }
+
+    @Test void newRetailSaleStoresTheAuthenticatedCreatorVerifiedName() {
+        when(users.verifiedName(8L)).thenReturn("李制单");
+        when(users.currentDisplayName()).thenReturn("微信用户");
+        var item = new ItemRequest(null, "PRODUCT", "电缆", "3×25", "米", BigDecimal.ONE, BigDecimal.TEN, "");
+
+        service.createDocument(9L, request("SALES_ORDER", null, item));
+
+        verify(jdbc).update(contains("INSERT INTO retail_document "), eq(60L), eq(4L), eq(9L),
+                eq("retail-model-test-123"), eq("LSXS-60"), eq("SALES_ORDER"), isNull(), any(),
+                eq(new BigDecimal("10.00")), contains("客户"), eq("本公司"), eq("李制单"), eq("测试原因"), eq(8L));
+    }
+
+    @Test void legacyRetailSaleUsesItsRecordedCreatorAndConfirmerVerifiedNames() throws Exception {
+        savedDocument.put("status", "CONFIRMED");
+        savedDocument.put("created_by", 21L);
+        savedDocument.put("confirmed_by", 22L);
+        savedDocument.put("prepared_by_name", "微信用户");
+        when(users.verifiedName(21L)).thenReturn("李制单");
+        when(users.verifiedName(22L)).thenReturn("王确认");
+        when(users.verifiedName(8L)).thenReturn("刘导出");
+
+        assertThat(service.document(60L)).containsEntry("preparedByName", "李制单");
+        var pdf = new ObjectMapper().readTree(service.pdfDocument(60L).getContent());
+
+        assertThat(pdf.path("preparedByName").asText()).isEqualTo("李制单");
+        assertThat(pdf.path("reviewedByName").asText()).isEqualTo("王确认");
+    }
+
+    @Test void draftRetailSaleDoesNotShowAReviewer() throws Exception {
+        savedDocument.put("created_by", 21L);
+        savedDocument.put("confirmed_by", 22L);
+        when(users.verifiedName(21L)).thenReturn("李制单");
+        when(users.verifiedName(22L)).thenReturn("王确认");
+
+        var pdf = new ObjectMapper().readTree(service.pdfDocument(60L).getContent());
+
+        assertThat(pdf.path("preparedByName").asText()).isEqualTo("李制单");
+        assertThat(pdf.path("reviewedByName").asText("")).isEmpty();
     }
 
     @Test void returnAlwaysInheritsTheOriginalModelInsteadOfAcceptingAnOverriddenModel() {

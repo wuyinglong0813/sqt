@@ -169,7 +169,16 @@ public class RetailService {
         result.put("items", itemRows);
         result.put("customer", decode(String.valueOf(row.get("customer_snapshot"))));
         result.put("companyName", row.get("company_name"));
-        result.put("preparedByName", row.get("prepared_by_name"));
+        if ("SALES_ORDER".equals(type)) {
+            Object createdBy = row.get("created_by");
+            Object confirmedBy = "CONFIRMED".equals(row.get("status")) ? row.get("confirmed_by") : null;
+            String preparedByName = verifiedName(createdBy);
+            result.put("preparedByName", preparedByName);
+            result.put("reviewedByName", Objects.equals(createdBy, confirmedBy)
+                    ? preparedByName : verifiedName(confirmedBy));
+        } else {
+            result.put("preparedByName", row.get("prepared_by_name"));
+        }
         result.put("remark", row.get("remark"));
         result.put("canEdit", "DRAFT".equals(row.get("status")) && access.hasPermission(cid, "order_create"));
         result.put("canProcessStock", "CONFIRMED".equals(row.get("status"))
@@ -206,14 +215,16 @@ public class RetailService {
         long id = ApplicationIds.next();
         var company = companies.selectById(cid);
         if (company == null) throw new BusinessException("当前企业不存在");
+        long createdBy = AuthContext.userId();
+        String preparedByName = "SALES_ORDER".equals(type) ? verifiedName(createdBy) : users.currentDisplayName();
         jdbc.update("""
                 INSERT INTO retail_document (id, company_id, customer_id, request_id, document_no, document_type,
                     original_document_id, order_date, amount, customer_snapshot, company_name, prepared_by_name, remark, created_by)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, cid, customerId, requestId, documentNumberPrefix(type) + id,
                 type, isReturn(type) ? request.originalDocumentId() : null, date(request.orderDate()),
-                total(normalized.items()), encode(customerView(customer)), company.getName(), users.currentDisplayName(),
-                text(request.remark(), 500, "备注"), AuthContext.userId());
+                total(normalized.items()), encode(customerView(customer)), company.getName(), preparedByName,
+                text(request.remark(), 500, "备注"), createdBy);
         savePricing(cid, id, normalized.pricing());
         insertItems(id, normalized.items());
         audit.log(cid, auditType(type), id, "CREATE", "创建" + businessLabel(type) + label(type) + "草稿");
@@ -341,6 +352,7 @@ public class RetailService {
         content.put("contractNo", detail.getOrDefault("originalDocumentNo", businessLabel(type) + "业务"));
         content.put("date", detail.get("orderDate")); content.put("totalAmount", detail.get("amount"));
         content.put("preparedByName", detail.get("preparedByName")); content.put("remark", detail.get("remark"));
+        if ("SALES_ORDER".equals(type)) content.put("reviewedByName", detail.get("reviewedByName"));
         content.put("columns", List.of("序号", "品名", "型号", "规格", "单位", "数量", "单价", "金额", "备注"));
         content.put("rows", rows); content.put("blankRows", Math.max(8, rows.size()));
         if (detail.containsKey("taxPricing")) content.put("taxPricing", detail.get("taxPricing"));
@@ -350,6 +362,10 @@ public class RetailService {
         document.setSourceType(isPurchase(type) ? "QUICK_PURCHASE" : "RETAIL");
         document.setStatus(String.valueOf(detail.get("status"))); document.setContent(encode(content));
         return document;
+    }
+
+    private String verifiedName(Object userId) {
+        return userId == null ? "" : Objects.toString(users.verifiedName(number(userId)), "");
     }
 
     private void processStock(long cid, Map<String, Object> document, Long warehouseId, Object taxDeductions) {
