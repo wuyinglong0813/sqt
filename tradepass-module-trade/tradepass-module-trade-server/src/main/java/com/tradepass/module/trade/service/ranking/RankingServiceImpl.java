@@ -1,5 +1,7 @@
 package com.tradepass.module.trade.service.ranking;
 
+import com.tradepass.module.trade.dal.mysql.order.SalesPeriod;
+
 import com.tradepass.framework.common.pojo.TradePassDtos;
 
 import com.tradepass.module.identity.api.permission.AccessControlOperations;
@@ -62,7 +64,7 @@ public class RankingServiceImpl implements RankingService {
     }
 
     private HomePayload home(long cid, String direction, String period) {
-        String normalized = normalizePeriod(period);
+        SalesPeriod normalized = SalesPeriod.resolve(period);
         boolean sale = "SALE".equals(direction);
         List<RankingItem> ranking = rank(direction, normalized, cid);
         BigDecimal partnerAmount = ranking.stream().map(RankingItem::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -92,17 +94,16 @@ public class RankingServiceImpl implements RankingService {
     }
 
     public List<RankingItem> salesRanking(String period, String companyId) {
-        return rank("SALE", period, accessControlService.resolveCompanyId(companyId));
+        return rank("SALE", SalesPeriod.resolve(period), accessControlService.resolveCompanyId(companyId));
     }
 
     public List<RankingItem> purchaseRanking(String period, String companyId) {
-        return rank("PURCHASE", period, accessControlService.resolveCompanyId(companyId));
+        return rank("PURCHASE", SalesPeriod.resolve(period), accessControlService.resolveCompanyId(companyId));
     }
 
-    private List<RankingItem> rank(String direction, String period, long companyId) {
-        String normalizedPeriod = normalizePeriod(period);
+    private List<RankingItem> rank(String direction, SalesPeriod period, long companyId) {
         // Read confirmed sales documents live. Contract prices never contribute to sales figures.
-        List<RankingItem> orders = standaloneOrders(direction, normalizedPeriod, companyId);
+        List<RankingItem> orders = standaloneOrders(direction, period, companyId);
         Map<String, RankingItem> totals = new HashMap<>();
         for (RankingItem item : orders) {
             String key = item.counterpartyCompanyId() == null ? "name:" + item.counterpartyName() : "company:" + item.counterpartyCompanyId();
@@ -120,8 +121,8 @@ public class RankingServiceImpl implements RankingService {
         return ranked;
     }
 
-    private List<RankingItem> standaloneOrders(String direction, String normalizedPeriod, long companyId) {
-        List<Map<String, Object>> rows = tradeOrderMapper.selectRanking(companyId, direction, normalizedPeriod);
+    private List<RankingItem> standaloneOrders(String direction, SalesPeriod period, long companyId) {
+        List<Map<String, Object>> rows = tradeOrderMapper.selectRanking(companyId, direction, period);
         List<RankingItem> ranked = new ArrayList<>();
         int rank = 1;
         for (Map<String, Object> row : rows) {
@@ -144,14 +145,6 @@ public class RankingServiceImpl implements RankingService {
     private String loadCompanyName(long companyId) {
         CompanyRespDTO company = companyMapper.selectById(companyId);
         return company == null ? "未知企业" : company.getName();
-    }
-
-    private String normalizePeriod(String period) {
-        if (period == null || period.isBlank()) {
-            return "year";
-        }
-        String normalized = period.toLowerCase();
-        return List.of("year", "month", "last12").contains(normalized) ? normalized : "year";
     }
 
     private String string(Object value) {

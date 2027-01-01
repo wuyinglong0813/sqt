@@ -23,7 +23,7 @@ public interface TradeOrderMapper extends BaseMapper<TradeOrderDO> {
         """)
     List<Map<String, Object>> selectRanking(@Param("companyId") Long companyId,
                                             @Param("direction") String direction,
-                                            @Param("period") String period);
+                                            @Param("period") SalesPeriod period);
 
     @Select("SELECT CASE WHEN #{direction} = 'SALE' THEN d.buyer_company_id ELSE d.supplier_company_id END AS counterpartyCompanyId, "
             + "SUM(CASE WHEN d.document_type = 'RETURN_ORDER' THEN -ABS(" + SalesPerformanceSql.AMOUNT
@@ -31,7 +31,7 @@ public interface TradeOrderMapper extends BaseMapper<TradeOrderDO> {
             + SalesPerformanceSql.FROM + SalesPerformanceSql.DIRECTION + SalesPerformanceSql.PERIOD
             + " AND d.document_type IN ('SALES_ORDER', 'RETURN_ORDER') GROUP BY counterpartyCompanyId")
     List<Map<String, Object>> selectPartnerNetSales(@Param("companyId") Long companyId,
-                                                   @Param("direction") String direction, @Param("period") String period);
+                                                   @Param("direction") String direction, @Param("period") SalesPeriod period);
 
     @Select("SELECT d.contract_id AS contractId, "
             + "COALESCE(SUM(CASE WHEN d.document_type = 'SALES_ORDER' THEN " + SalesPerformanceSql.AMOUNT + " ELSE 0 END), 0) AS salesAmount, "
@@ -46,7 +46,7 @@ public interface TradeOrderMapper extends BaseMapper<TradeOrderDO> {
             + SalesPerformanceSql.DIRECTION + SalesPerformanceSql.PERIOD
             + " AND d.document_type IN ('SALES_ORDER', 'RETURN_ORDER')")
     Map<String, Object> selectSalesTotals(@Param("companyId") Long companyId,
-                                        @Param("direction") String direction, @Param("period") String period);
+                                        @Param("direction") String direction, @Param("period") SalesPeriod period);
 
     @Select("""
         SELECT COUNT(*) AS total, COALESCE(SUM(amount), 0) AS amount

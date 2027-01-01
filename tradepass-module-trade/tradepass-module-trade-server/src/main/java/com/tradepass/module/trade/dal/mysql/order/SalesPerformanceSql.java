@@ -19,8 +19,5 @@ public final class SalesPerformanceSql {
         AND ((#{direction} = 'SALE' AND d.supplier_company_id = #{companyId})
           OR (#{direction} = 'PURCHASE' AND d.buyer_company_id = #{companyId}))
         """;
-    public static final String PERIOD = " AND (#{period} = 'total'"
-            + " OR (#{period} = 'year' AND YEAR(" + DATE + ") = YEAR(CURDATE()))"
-            + " OR (#{period} = 'month' AND DATE_FORMAT(" + DATE + ", '%Y-%m') = DATE_FORMAT(CURDATE(), '%Y-%m'))"
-            + " OR (#{period} = 'last12' AND " + DATE + " >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 11 MONTH), '%Y-%m-01')))";
+    public static final String PERIOD = " AND " + DATE + " >= #{period.start} AND " + DATE + " < #{period.end} ";
 }

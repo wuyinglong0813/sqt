@@ -1,5 +1,7 @@
 package com.tradepass.module.trade.service.retail;
 
+import com.tradepass.module.trade.dal.mysql.order.SalesPeriod;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -301,29 +303,30 @@ public class RetailService {
     }
 
     public Map<String, Object> summary(long companyId, String period) {
-        return summary(companyId, period, false);
+        return summary(companyId, SalesPeriod.resolve(period), false);
     }
 
     public Map<String, Object> purchaseSummary(long companyId, String period) {
+        return summary(companyId, SalesPeriod.resolve(period), true);
+    }
+
+    public Map<String, Object> summary(long companyId, SalesPeriod period) {
+        return summary(companyId, period, false);
+    }
+
+    public Map<String, Object> purchaseSummary(long companyId, SalesPeriod period) {
         return summary(companyId, period, true);
     }
 
-    private Map<String, Object> summary(long companyId, String period, boolean purchase) {
+    private Map<String, Object> summary(long companyId, SalesPeriod period, boolean purchase) {
         access.resolveCompanyId(String.valueOf(companyId));
-        LocalDate now = LocalDate.now();
-        LocalDate from, to;
-        switch (period) {
-            case "month" -> { from = now.withDayOfMonth(1); to = from.plusMonths(1); }
-            case "last12" -> { from = now.withDayOfMonth(1).minusMonths(11); to = now.withDayOfMonth(1).plusMonths(1); }
-            default -> { from = now.withDayOfYear(1); to = from.plusYears(1); }
-        }
         var row = jdbc.queryForMap("""
                 SELECT COALESCE(SUM(CASE WHEN document_type = ? THEN amount ELSE 0 END), 0) AS orderAmount,
                        COALESCE(SUM(CASE WHEN document_type = ? THEN amount ELSE 0 END), 0) AS returnAmount,
                        COALESCE(SUM(CASE WHEN document_type = ? THEN 1 ELSE 0 END), 0) AS orderCount
                 FROM retail_document WHERE company_id = ? AND status = 'CONFIRMED' AND order_date >= ? AND order_date < ?
                     AND document_type IN (?, ?)
-                """, orderType(purchase), returnType(purchase), orderType(purchase), companyId, from, to,
+                """, orderType(purchase), returnType(purchase), orderType(purchase), companyId, period.start(), period.end(),
                 orderType(purchase), returnType(purchase));
         row.put(purchase ? "purchaseAmount" : "salesAmount", row.remove("orderAmount"));
         row.put(purchase ? "purchaseOrderCount" : "salesOrderCount", row.remove("orderCount"));
